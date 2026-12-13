@@ -193,6 +193,7 @@ export class GameEngine {
   private countdownT = 0;
   private countdownRemaining = 0;
 
+  private resizeObserver: ResizeObserver | null = null;
   private onResize = () => this.resize();
   private onVis = () => {
     const hidden = document.hidden;
@@ -219,12 +220,18 @@ export class GameEngine {
     window.addEventListener("orientationchange", this.onResize);
     window.visualViewport?.addEventListener("resize", this.onResize);
     document.addEventListener("visibilitychange", this.onVis);
+    if (typeof ResizeObserver !== "undefined" && this.canvas.parentElement) {
+      this.resizeObserver = new ResizeObserver(this.onResize);
+      this.resizeObserver.observe(this.canvas.parentElement);
+    }
     this.lastT = performance.now();
     this.raf = requestAnimationFrame(this.loop);
   }
 
   dispose() {
     cancelAnimationFrame(this.raf);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("orientationchange", this.onResize);
     window.visualViewport?.removeEventListener("resize", this.onResize);
@@ -851,14 +858,21 @@ export class GameEngine {
   }
 
   private resize() {
-    this.dpr = Math.min(1.5, window.devicePixelRatio || 1);
-    const rect = this.canvas.parentElement?.getBoundingClientRect();
-    this.w = rect?.width || window.innerWidth;
-    this.h = rect?.height || window.innerHeight;
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    const parent = this.canvas.parentElement;
+    const rect = parent?.getBoundingClientRect();
+    const w = Math.round(rect?.width || parent?.clientWidth || window.innerWidth);
+    const h = Math.round(rect?.height || parent?.clientHeight || window.innerHeight);
+    if (w <= 0 || h <= 0) return;
+    if (w === this.w && h === this.h && dpr === this.dpr && this.canvas.width > 0) return;
+
+    this.dpr = dpr;
+    this.w = w;
+    this.h = h;
     this.canvas.width = Math.floor(this.w * this.dpr);
     this.canvas.height = Math.floor(this.h * this.dpr);
-    this.canvas.style.width = `${this.w}px`;
-    this.canvas.style.height = `${this.h}px`;
+    this.canvas.style.width = "100%";
+    this.canvas.style.height = "100%";
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.minDim = Math.min(this.w, this.h);
     this.cx = this.w / 2;

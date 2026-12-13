@@ -454,7 +454,7 @@ export default function App() {
   );
 
   return (
-    <div className="viewport-full fixed inset-0 overflow-hidden bg-[#05010d] font-display">
+    <div className="relative h-full w-full overflow-hidden bg-[#05010d] font-display">
       {/* КАНВАС */}
       <canvas
         ref={canvasRef}
@@ -566,33 +566,33 @@ export default function App() {
 
       {/* ============ МЕНЮ ============ */}
       {phase === "menu" && (
-        <div className="safe-area-pad absolute inset-0 z-20 overflow-y-auto overscroll-contain">
+        <>
           {/* затемнение за контентом меню для читаемости */}
           <div
-            className="pointer-events-none fixed inset-0"
+            className="pointer-events-none absolute inset-0 z-20"
             style={{
               background:
                 "radial-gradient(ellipse 75% 70% at 50% 50%, rgba(3,0,10,0.72) 0%, rgba(3,0,10,0.35) 55%, transparent 100%)",
             }}
           />
-
-          <div className="relative mx-auto flex min-h-full w-full max-w-6xl flex-col items-center justify-center gap-6 py-2 xl:flex-row xl:items-center xl:gap-8">
-            <div className="order-2 w-full max-w-md xl:order-1 xl:w-52 xl:shrink-0">
-              {leaderboardPanel}
-            </div>
-
-            <div className="float-slow order-1 relative flex w-full max-w-xl flex-col items-center text-center xl:order-2">
-              <div className="fade-up mb-3 rounded-full border border-white/10 bg-black/40 px-4 py-1.5 text-[10px] font-medium tracking-[0.35em] text-white/75 backdrop-blur-md sm:px-5 sm:text-[11px] sm:tracking-[0.5em]">
-                {t.menuTag}
+          <div className="safe-area-pad absolute inset-0 z-20 overflow-x-hidden overflow-y-auto overscroll-contain">
+            <div className="relative mx-auto flex min-h-full w-full max-w-6xl flex-col items-center justify-center gap-6 py-2 xl:flex-row xl:items-center xl:gap-8">
+              <div className="order-2 w-full max-w-md xl:order-1 xl:w-52 xl:shrink-0">
+                {leaderboardPanel}
               </div>
-              <h1
-                className="fade-up title-grad text-[clamp(1.9rem,min(9vw,8.5dvh),4.5rem)] leading-[1.04] font-black tracking-tight"
-                style={{ animationDelay: "0.08s" }}
-              >
-                {t.titleLine1}
-                <br />
-                {t.titleLine2}
-              </h1>
+
+              <div className="float-slow order-1 relative flex w-full max-w-xl flex-col items-center text-center xl:order-2">
+                <div className="fade-up mb-3 max-w-full rounded-full border border-white/10 bg-black/40 px-4 py-1.5 text-[10px] font-medium tracking-[0.35em] text-white/75 backdrop-blur-md sm:px-5 sm:text-[11px] sm:tracking-[0.5em]">
+                  {t.menuTag}
+                </div>
+                <h1
+                  className="fade-up title-grad max-w-full text-[clamp(1.25rem,min(9.5vw,8.5vh),4.5rem)] leading-[1.04] font-black tracking-tight"
+                  style={{ animationDelay: "0.08s" }}
+                >
+                  {t.titleLine1}
+                  <br />
+                  {t.titleLine2}
+                </h1>
               <p
                 className="fade-up mt-4 max-w-md rounded-2xl border border-white/10 bg-black/45 px-5 py-3 text-xs leading-relaxed text-white/85 backdrop-blur-md sm:mt-5 sm:px-6 sm:py-3.5 sm:text-sm"
                 style={{ animationDelay: "0.16s" }}
@@ -667,13 +667,14 @@ export default function App() {
             </div>
 
             <div className="hidden xl:order-3 xl:block xl:w-52 xl:shrink-0" aria-hidden="true" />
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {/* ============ ПАУЗА ============ */}
       {phase === "paused" && (
-        <div className="safe-area-pad absolute inset-0 z-30 overflow-y-auto overscroll-contain bg-black/50 backdrop-blur-sm">
+        <div className="safe-area-pad absolute inset-0 z-30 overflow-x-hidden overflow-y-auto overscroll-contain bg-black/50 backdrop-blur-sm">
           <div className="mx-auto flex min-h-full w-full items-center justify-center py-2">
             <div className="panel hud-pop my-auto flex w-full max-w-sm flex-col items-center rounded-3xl p-6 text-center sm:p-8">
               <div className="text-2xl font-black tracking-[0.25em] text-white sm:text-3xl">{t.paused}</div>
@@ -740,7 +741,7 @@ export default function App() {
 
       {/* ============ GAME OVER ============ */}
       {phase === "gameover" && stats && (
-        <div className="safe-area-pad absolute inset-0 z-30 overflow-y-auto overscroll-contain bg-black/40">
+        <div className="safe-area-pad absolute inset-0 z-30 overflow-x-hidden overflow-y-auto overscroll-contain bg-black/40">
           <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col items-center justify-center gap-5 py-2 xl:flex-row xl:items-center xl:gap-8">
             <div className="order-2 w-full max-w-md xl:order-1 xl:w-52 xl:shrink-0">
               {leaderboardPanel}
@@ -824,8 +825,8 @@ export default function App() {
 
       {/* ============ МАГАЗИН ============ */}
       {shopOpen && (
-        <div className="safe-area-pad absolute inset-0 z-40 overflow-y-auto overscroll-contain bg-black/60 backdrop-blur-sm">
-          <div className="mx-auto flex min-h-full w-full items-center justify-center py-1">
+        <div className="safe-area-pad absolute inset-0 z-40 overflow-x-hidden overflow-y-auto overscroll-contain bg-black/60 backdrop-blur-sm">
+          <div className="mx-auto flex h-full w-full items-center justify-center py-1">
             <div className="panel hud-pop shop-modal my-auto flex w-full max-w-lg flex-col rounded-3xl p-5 sm:p-7">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-lg font-black tracking-widest text-white sm:text-xl">
@@ -991,7 +992,7 @@ export default function App() {
       {/* ============ ЩИТ БЛОКИРОВКИ ВВОДА ПРИ РЕКЛАМЕ ============ */}
       {(adBusy || adPaused) && (
         <div
-          className="pointer-events-auto fixed inset-0 z-50"
+          className="pointer-events-auto absolute inset-0 z-50"
           onPointerDown={(e) => {
             e.preventDefault();
             e.stopPropagation();
