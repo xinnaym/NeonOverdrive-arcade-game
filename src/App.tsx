@@ -582,7 +582,7 @@ export default function App() {
               </div>
 
               <div className="float-slow order-1 relative flex w-full max-w-xl flex-col items-center text-center xl:order-2">
-                <div className="fade-up mb-3 max-w-full rounded-full border border-white/10 bg-black/40 px-4 py-1.5 text-[10px] font-medium tracking-[0.35em] text-white/75 backdrop-blur-md sm:px-5 sm:text-[11px] sm:tracking-[0.5em]">
+                <div className="fade-up mb-2 max-w-full rounded-full border border-white/10 bg-black/40 px-4 py-1 text-[10px] font-medium tracking-[0.35em] text-white/75 backdrop-blur-md sm:mb-3 sm:px-5 sm:py-1.5 sm:text-[11px] sm:tracking-[0.5em]">
                   {t.menuTag}
                 </div>
                 <h1
@@ -594,21 +594,21 @@ export default function App() {
                   {t.titleLine2}
                 </h1>
               <p
-                className="fade-up mt-4 max-w-md rounded-2xl border border-white/10 bg-black/45 px-5 py-3 text-xs leading-relaxed text-white/85 backdrop-blur-md sm:mt-5 sm:px-6 sm:py-3.5 sm:text-sm"
+                className="fade-up mt-3 max-w-md rounded-2xl border border-white/10 bg-black/45 px-4 py-2.5 text-xs leading-relaxed text-white/85 backdrop-blur-md sm:mt-5 sm:px-6 sm:py-3.5 sm:text-sm"
                 style={{ animationDelay: "0.16s" }}
               >
                 {t.description}
               </p>
 
-              <div className="fade-up mt-4 flex flex-wrap items-center justify-center gap-2" style={{ animationDelay: "0.22s" }}>
+              <div className="fade-up mt-3 flex flex-wrap items-center justify-center gap-2 sm:mt-4" style={{ animationDelay: "0.22s" }}>
                 {best > 0 && (
-                  <div className="flex items-center gap-2 rounded-full border border-neon-yellow/30 bg-black/45 px-4 py-2 text-xs text-white/85 backdrop-blur-md sm:px-5 sm:text-sm">
-                    <Trophy size={16} className="text-neon-yellow" />
+                  <div className="flex items-center gap-1.5 rounded-full border border-neon-yellow/30 bg-black/45 px-3.5 py-1.5 text-xs text-white/85 backdrop-blur-md sm:gap-2 sm:px-5 sm:py-2 sm:text-sm">
+                    <Trophy size={15} className="text-neon-yellow" />
                     {t.bestLabel} <span className="font-bold text-neon-yellow tabular-nums">{fmt(best)}</span>
                   </div>
                 )}
-                <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/45 px-4 py-2 text-xs text-white/85 backdrop-blur-md sm:px-5 sm:text-sm">
-                  <Coins size={16} className="text-neon-yellow" />
+                <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/45 px-3.5 py-1.5 text-xs text-white/85 backdrop-blur-md sm:gap-2 sm:px-5 sm:py-2 sm:text-sm">
+                  <Coins size={15} className="text-neon-yellow" />
                   <span className="font-bold tabular-nums">{fmt(coins)}</span>
                 </div>
                 <button
@@ -618,9 +618,9 @@ export default function App() {
                     clickUi();
                     setShopOpen(true);
                   }}
-                  className="neon-btn neon-btn-ghost flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold text-white/85 disabled:pointer-events-none disabled:opacity-50 sm:px-5 sm:text-sm"
+                  className="neon-btn neon-btn-ghost flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold text-white/85 disabled:pointer-events-none disabled:opacity-50 sm:gap-2 sm:px-5 sm:py-2 sm:text-sm"
                 >
-                  <ShoppingBag size={16} /> {t.shop}
+                  <ShoppingBag size={15} /> {t.shop}
                 </button>
               </div>
 
@@ -630,26 +630,26 @@ export default function App() {
                   if (inputLocked) return;
                   play();
                 }}
-                className="neon-btn neon-btn-pink fade-up mt-6 rounded-2xl px-12 py-4 text-xl font-black tracking-[0.2em] text-white disabled:pointer-events-none disabled:opacity-50 sm:mt-8 sm:px-20 sm:py-5 sm:text-2xl"
+                className="neon-btn neon-btn-pink fade-up mt-4 rounded-2xl px-10 py-3.5 text-lg font-black tracking-[0.2em] text-white disabled:pointer-events-none disabled:opacity-50 sm:mt-8 sm:px-20 sm:py-5 sm:text-2xl"
                 style={{ animationDelay: "0.3s" }}
               >
                 {t.play}
               </button>
 
-              <div className="fade-up mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 rounded-2xl border border-white/10 bg-black/40 px-5 py-3 text-[11px] text-white/70 backdrop-blur-md sm:mt-8 sm:gap-x-6 sm:px-6" style={{ animationDelay: "0.38s" }}>
+              <div className="fade-up mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 rounded-2xl border border-white/10 bg-black/40 px-4 py-2 text-[11px] text-white/70 backdrop-blur-md sm:mt-8 sm:gap-x-6 sm:gap-y-2 sm:px-6 sm:py-3" style={{ animationDelay: "0.38s" }}>
                 <span className="flex items-center gap-1.5">
                   <MousePointerClick size={14} className="text-neon-pink" /> {t.controlTap}
                 </span>
-                <span className="flex items-center gap-1.5">
+                <span className="hidden items-center gap-1.5 sm:flex">
                   <Keyboard size={14} className="text-neon-cyan" /> {t.controlSpace}
                 </span>
-                <span className="flex items-center gap-1.5">
+                <span className="hidden items-center gap-1.5 sm:flex">
                   <ArrowUp size={14} className="text-neon-cyan" /> {t.controlArrowUp}
                 </span>
-                <span className="flex items-center gap-1.5">
+                <span className="hidden items-center gap-1.5 sm:flex">
                   <RotateCcw size={14} className="text-neon-violet" /> {t.controlRestart}
                 </span>
-                <span className="flex items-center gap-1.5">
+                <span className="hidden items-center gap-1.5 sm:flex">
                   <Keyboard size={14} className="text-neon-yellow" /> {t.controlMute}
                 </span>
               </div>
@@ -657,7 +657,7 @@ export default function App() {
               <button
                 disabled={inputLocked}
                 onClick={toggleMute}
-                className="neon-btn neon-btn-ghost fade-up mt-4 flex items-center gap-2 rounded-full px-6 py-2.5 text-[12px] font-bold tracking-widest text-white/85 disabled:pointer-events-none disabled:opacity-50 sm:mt-5"
+                className="neon-btn neon-btn-ghost fade-up mt-3 flex items-center gap-2 rounded-full px-5 py-2 text-[11px] font-bold tracking-widest text-white/85 disabled:pointer-events-none disabled:opacity-50 sm:mt-5 sm:px-6 sm:py-2.5 sm:text-[12px]"
                 style={{ animationDelay: "0.44s" }}
                 aria-label={t.sound}
               >
@@ -747,75 +747,77 @@ export default function App() {
               {leaderboardPanel}
             </div>
 
-            <div className="panel hud-pop order-1 flex w-full max-w-md flex-col items-center rounded-3xl p-5 text-center sm:p-9 xl:order-2">
-              <div className="glitch text-3xl font-black tracking-wider text-[#ff2e5c] sm:text-5xl">
+            <div className="panel hud-pop order-1 flex w-full max-w-md flex-col items-center rounded-3xl p-4 text-center sm:p-9 xl:order-2">
+              <div className="glitch text-2xl font-black tracking-wider text-[#ff2e5c] sm:text-5xl">
                 {t.boom}
               </div>
-              <div className="mt-1.5 text-xs tracking-[0.3em] text-white/45 sm:mt-2">{t.orbitLost}</div>
+              <div className="mt-0.5 text-[11px] tracking-[0.28em] text-white/45 sm:mt-2 sm:text-xs sm:tracking-[0.3em]">{t.orbitLost}</div>
 
               {stats.isNewBest && (
-                <div className="rec-pulse mt-4 flex items-center gap-2 rounded-full border border-neon-yellow/50 bg-neon-yellow/10 px-5 py-2 text-sm font-bold text-neon-yellow sm:mt-5">
-                  <Trophy size={16} /> {t.newBest}
+                <div className="rec-pulse mt-2 flex items-center gap-1.5 rounded-full border border-neon-yellow/50 bg-neon-yellow/10 px-3.5 py-1 text-xs font-bold text-neon-yellow sm:mt-5 sm:gap-2 sm:px-5 sm:py-2 sm:text-sm">
+                  <Trophy size={14} /> {t.newBest}
                 </div>
               )}
 
-              <div className="mt-4 w-full sm:mt-6">
+              <div className="mt-2.5 w-full sm:mt-6">
                 <div className="text-[10px] tracking-[0.3em] text-white/45">{t.finalScore}</div>
-                <div className="text-glow-pink text-4xl font-black tabular-nums sm:text-5xl">{fmt(stats.score)}</div>
+                <div className="text-glow-pink text-3xl font-black tabular-nums sm:text-5xl">{fmt(stats.score)}</div>
               </div>
 
-              <div className="mt-4 grid w-full grid-cols-2 gap-2.5 text-left sm:mt-6">
+              <div className="mt-2.5 grid w-full grid-cols-2 gap-1.5 text-left sm:mt-6 sm:gap-2.5">
                 {[
                   { icon: Trophy, label: t.statBest, value: fmt(stats.best), color: "text-neon-yellow" },
                   { icon: Flame, label: t.statMaxCombo, value: `×${stats.maxCombo}`, color: "text-neon-cyan" },
                   { icon: Zap, label: t.statEnergy, value: String(stats.orbs), color: "text-neon-cyan" },
                   { icon: Timer, label: t.statTime, value: fmtTime(stats.time), color: "text-neon-violet" },
                 ].map(({ icon: Icon, label, value, color }) => (
-                  <div key={label} className="rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 sm:p-3">
+                  <div key={label} className="rounded-xl border border-white/10 bg-white/[0.04] p-2 sm:rounded-2xl sm:p-3">
                     <div className="flex items-center gap-1.5 text-[10px] tracking-widest text-white/40">
                       <Icon size={12} className={`shrink-0 ${color}`} />
                       <span className="truncate">{label}</span>
                     </div>
-                    <div className="mt-1 text-base font-bold tabular-nums sm:text-lg">{value}</div>
+                    <div className="mt-0.5 text-sm font-bold tabular-nums sm:mt-1 sm:text-lg">{value}</div>
                   </div>
                 ))}
               </div>
 
-              <div className="mt-2.5 w-full rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 text-left sm:mt-3 sm:p-3">
+              <div className="mt-1.5 w-full rounded-xl border border-white/10 bg-white/[0.04] p-2 text-left sm:mt-3 sm:rounded-2xl sm:p-3">
                 <div className="text-[10px] tracking-widest text-white/40">{t.closeCalls}</div>
-                <div className="mt-1 text-base font-bold sm:text-lg">{t.grazes(stats.grazes, stats.level)}</div>
+                <div className="mt-0.5 text-sm font-bold sm:mt-1 sm:text-lg">{t.grazes(stats.grazes, stats.level)}</div>
               </div>
 
               <button
                 disabled={inputLocked}
                 onClick={handleTryAgainClick}
-                className="neon-btn neon-btn-pink mt-5 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-base font-black tracking-widest disabled:pointer-events-none disabled:opacity-50 sm:mt-7 sm:py-4 sm:text-lg"
+                className="neon-btn neon-btn-pink mt-3 flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-black tracking-widest disabled:pointer-events-none disabled:opacity-50 sm:mt-7 sm:px-6 sm:py-4 sm:text-lg"
               >
-                <RotateCcw size={20} /> {t.tryAgain}
+                <RotateCcw size={18} /> {t.tryAgain}
               </button>
-              <button
-                disabled={inputLocked}
-                onClick={() => {
-                  if (inputLocked) return;
-                  clickUi();
-                  toMenu();
-                }}
-                className="neon-btn neon-btn-ghost mt-2.5 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold text-white/80 disabled:pointer-events-none disabled:opacity-50 sm:mt-3 sm:py-3.5"
-              >
-                <Home size={18} /> {t.toMenu}
-              </button>
-              <button
-                disabled={inputLocked}
-                onClick={() => {
-                  if (inputLocked) return;
-                  clickUi();
-                  setShopOpen(true);
-                }}
-                className="neon-btn neon-btn-ghost mt-2 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold text-white/80 disabled:pointer-events-none disabled:opacity-50 sm:py-3.5"
-              >
-                <ShoppingBag size={18} /> {t.shop}
-              </button>
-              <div className="mt-3 text-[10px] text-white/35 sm:mt-4">{t.quickRestart}</div>
+              <div className="mt-2 grid w-full grid-cols-2 gap-2 sm:mt-3 sm:grid-cols-1 sm:gap-2.5">
+                <button
+                  disabled={inputLocked}
+                  onClick={() => {
+                    if (inputLocked) return;
+                    clickUi();
+                    toMenu();
+                  }}
+                  className="neon-btn neon-btn-ghost flex w-full items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-bold text-white/80 disabled:pointer-events-none disabled:opacity-50 sm:gap-2 sm:px-6 sm:py-3.5 sm:text-sm"
+                >
+                  <Home size={16} /> <span className="truncate">{t.toMenu}</span>
+                </button>
+                <button
+                  disabled={inputLocked}
+                  onClick={() => {
+                    if (inputLocked) return;
+                    clickUi();
+                    setShopOpen(true);
+                  }}
+                  className="neon-btn neon-btn-ghost flex w-full items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-bold text-white/80 disabled:pointer-events-none disabled:opacity-50 sm:gap-2 sm:px-6 sm:py-3.5 sm:text-sm"
+                >
+                  <ShoppingBag size={16} /> <span className="truncate">{t.shop}</span>
+                </button>
+              </div>
+              <div className="mt-3 hidden text-[10px] text-white/35 sm:mt-4 sm:block">{t.quickRestart}</div>
             </div>
 
             <div className="hidden xl:order-3 xl:block xl:w-52 xl:shrink-0" aria-hidden="true" />
