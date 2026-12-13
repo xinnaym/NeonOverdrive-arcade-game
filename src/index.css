@@ -12,6 +12,37 @@ html,
 body,
 #root {
   height: 100%;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.viewport-full {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.safe-area-pad {
+  padding-top: max(1rem, env(safe-area-inset-top));
+  padding-right: max(1rem, env(safe-area-inset-right));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  padding-left: max(1rem, env(safe-area-inset-left));
+}
+
+.safe-area-hud {
+  padding-top: max(0.875rem, env(safe-area-inset-top));
+  padding-right: max(0.875rem, env(safe-area-inset-right));
+  padding-left: max(0.875rem, env(safe-area-inset-left));
+}
+
+.safe-area-hint {
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  padding-right: max(1rem, env(safe-area-inset-right));
+  padding-left: max(1rem, env(safe-area-inset-left));
+}
+
+.shop-modal {
+  height: min(680px, 88vh);
+  height: min(680px, calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
 }
 
 canvas {
@@ -301,5 +332,19 @@ body {
   50% {
     opacity: 1;
     transform: scale(1.05);
+  }
+}
+
+.countdown-pop {
+  animation: countdownpop 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes countdownpop {
+  from {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }

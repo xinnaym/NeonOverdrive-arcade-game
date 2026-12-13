@@ -7,7 +7,7 @@
 
 import { AudioEngine } from "./audio";
 
-export type GamePhase = "menu" | "playing" | "paused" | "dying" | "gameover";
+export type GamePhase = "menu" | "playing" | "paused" | "countdown" | "dying" | "gameover";
 
 export interface GameStats {
   score: number;
@@ -26,6 +26,7 @@ export interface EngineCallbacks {
   onLevel: (level: number) => void;
   onGameOver: (stats: GameStats) => void;
   onCoins?: (total: number) => void;
+  onCountdown?: (n: number) => void;
 }
 
 interface Shard {
@@ -186,9 +187,25 @@ export class GameEngine {
   private trailOuter = "";
   private trailInner = "";
 
+  private userPaused = false;
+  private adPaused = false;
+  private tabHidden = typeof document !== "undefined" ? document.hidden : false;
+  private countdownT = 0;
+  private countdownRemaining = 0;
+
   private onResize = () => this.resize();
   private onVis = () => {
-    if (document.hidden) this.pause();
+    const hidden = document.hidden;
+    this.tabHidden = hidden;
+    this.audio.setMuteReason("hidden", hidden);
+    if (hidden && (this.phase === "playing" || this.phase === "countdown")) {
+      this.countdownT = 0;
+      this.countdownRemaining = 0;
+      this.cb.onCountdown?.(0);
+      this.userPaused = true;
+      this.audio.stopMusic();
+      this.setPhase("paused");
+    }
   };
 
   constructor(canvas: HTMLCanvasElement, cb: EngineCallbacks) {
@@ -199,6 +216,8 @@ export class GameEngine {
     this.cb = cb;
     this.resize();
     window.addEventListener("resize", this.onResize);
+    window.addEventListener("orientationchange", this.onResize);
+    window.visualViewport?.addEventListener("resize", this.onResize);
     document.addEventListener("visibilitychange", this.onVis);
     this.lastT = performance.now();
     this.raf = requestAnimationFrame(this.loop);
@@ -207,6 +226,8 @@ export class GameEngine {
   dispose() {
     cancelAnimationFrame(this.raf);
     window.removeEventListener("resize", this.onResize);
+    window.removeEventListener("orientationchange", this.onResize);
+    window.visualViewport?.removeEventListener("resize", this.onResize);
     document.removeEventListener("visibilitychange", this.onVis);
     this.audio.stopMusic();
   }
@@ -283,7 +304,7 @@ export class GameEngine {
     this.cb.onCoins?.(next);
   }
 
-  startGame() {
+  private resetRunState() {
     this.score = 0;
     this.combo = 0;
     this.maxCombo = 0;
@@ -311,12 +332,46 @@ export class GameEngine {
     this.player.trail = [];
     this.shake = 0;
     this.slowmo = 0;
+    this.countdownT = 0;
+    this.countdownRemaining = 0;
+    this.cb.onCountdown?.(0);
+    this.cb.onScore(0, 0, 1);
+    this.cb.onLevel(1);
+  }
+
+  setAdPaused(active: boolean) {
+    this.adPaused = active;
+    this.audio.setMuteReason("ad", active);
+    if (active) {
+      if (this.phase === "playing" || this.phase === "countdown") {
+        this.countdownT = 0;
+        this.countdownRemaining = 0;
+        this.cb.onCountdown?.(0);
+        this.userPaused = true;
+        this.audio.stopMusic();
+        this.setPhase("paused");
+      } else if (this.phase === "paused") {
+        this.userPaused = true;
+        this.audio.stopMusic();
+      }
+    }
+  }
+
+  startGame() {
+    this.userPaused = false;
+    this.resetRunState();
     this.setPhase("playing");
     this.audio.start();
     this.audio.setIntensity(0);
     this.audio.startMusic();
-    this.cb.onScore(0, 0, 1);
-    this.cb.onLevel(1);
+  }
+
+  startPaused() {
+    this.userPaused = true;
+    this.resetRunState();
+    this.syncPlayerPos();
+    this.audio.stopMusic();
+    this.setPhase("paused");
   }
 
   restart() {
@@ -324,6 +379,10 @@ export class GameEngine {
   }
 
   toMenu() {
+    this.userPaused = false;
+    this.countdownT = 0;
+    this.countdownRemaining = 0;
+    this.cb.onCountdown?.(0);
     this.setPhase("menu");
     this.audio.stopMusic();
     this.player.alive = true;
@@ -334,19 +393,28 @@ export class GameEngine {
   }
 
   pause() {
-    if (this.phase !== "playing") return;
+    if (this.phase !== "playing" && this.phase !== "countdown") return;
+    this.countdownT = 0;
+    this.countdownRemaining = 0;
+    this.cb.onCountdown?.(0);
+    this.userPaused = true;
     this.setPhase("paused");
     this.audio.stopMusic();
   }
 
   resume() {
-    if (this.phase !== "paused") return;
-    this.setPhase("playing");
-    this.audio.startMusic();
+    if (this.phase !== "paused" || this.adPaused || this.tabHidden) return;
+    // Синхронное пробуждение AudioContext прямо в обработчике нажатия «Продолжить» (для iOS Safari)
+    this.audio.resume();
+    this.userPaused = false;
+    this.countdownT = 3;
+    this.countdownRemaining = 3;
+    this.cb.onCountdown?.(3);
+    this.setPhase("countdown");
   }
 
   flip() {
-    if (this.phase !== "playing") return;
+    if (this.phase !== "playing" || this.adPaused) return;
     this.player.dir *= -1;
     this.audio.flip();
     this.shake = Math.max(this.shake, 3);
@@ -394,6 +462,25 @@ export class GameEngine {
       this.player.angle += 0.55 * dt * this.player.dir;
       this.syncPlayerPos();
       this.pushTrail();
+    }
+
+    if (this.phase === "countdown") {
+      if (!this.adPaused && !this.tabHidden && !this.userPaused) {
+        this.countdownT -= dt;
+        const nextCount = Math.max(0, Math.ceil(this.countdownT));
+        if (this.countdownT <= 0) {
+          this.countdownT = 0;
+          this.countdownRemaining = 0;
+          this.cb.onCountdown?.(0);
+          this.setPhase("playing");
+          this.audio.setIntensity(Math.min(5, this.level - 1));
+          this.audio.startMusic();
+        } else if (nextCount !== this.countdownRemaining) {
+          this.countdownRemaining = nextCount;
+          this.cb.onCountdown?.(nextCount);
+        }
+      }
+      return;
     }
 
     if (this.phase === "playing" || this.phase === "dying") {
@@ -765,8 +852,9 @@ export class GameEngine {
 
   private resize() {
     this.dpr = Math.min(1.5, window.devicePixelRatio || 1);
-    this.w = window.innerWidth;
-    this.h = window.innerHeight;
+    const rect = this.canvas.parentElement?.getBoundingClientRect();
+    this.w = rect?.width || window.innerWidth;
+    this.h = rect?.height || window.innerHeight;
     this.canvas.width = Math.floor(this.w * this.dpr);
     this.canvas.height = Math.floor(this.h * this.dpr);
     this.canvas.style.width = `${this.w}px`;

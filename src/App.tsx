@@ -40,6 +40,8 @@ import {
 import { Lang, fmtNum, translations } from "./i18n";
 import { COLORS, SHIPS, ShipId, ShopState, TRAILS, TrailId, isOwned, loadShop, saveShop } from "./shop";
 
+const RETRY_AD_KEY = "neon-overdrive-retry-clicks";
+
 const fmtTime = (t: number) => {
   const m = Math.floor(t / 60);
   const s = Math.floor(t % 60);
@@ -52,8 +54,13 @@ export default function App() {
   const ysdkRef = useRef<YandexSDK | null>(null);
   const playerRef = useRef<YandexPlayer | null>(null);
   const authorizedRef = useRef(false);
-  const adShownRef = useRef(false);
-  const deathCountRef = useRef(0);
+  const retryClicksMemRef = useRef(0);
+  const watchdogRef = useRef<number | null>(null);
+  const adRequestSeqRef = useRef(0);
+  const adBusyRef = useRef(false);
+  const adPausedRef = useRef(false);
+  const countdownRef = useRef(0);
+  const shopOpenRef = useRef(false);
 
   const [lang, setLang] = useState<Lang>("ru");
   const t = translations[lang];
@@ -69,12 +76,19 @@ export default function App() {
   const [muted, setMuted] = useState(false);
   const [banner, setBanner] = useState<number | null>(null);
   const [hint, setHint] = useState(false);
+  const [adBusy, setAdBusy] = useState(false);
+  const [adPaused, setAdPaused] = useState(false);
+  const [countdown, setCountdown] = useState(0);
 
   const [coins, setCoins] = useState(0);
   const [shop, setShopState] = useState<ShopState>(() => loadShop());
   const [shopOpen, setShopOpen] = useState(false);
   const [shopTab, setShopTab] = useState<"ship" | "trail" | "color">("ship");
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
+
+  useEffect(() => {
+    shopOpenRef.current = shopOpen;
+  }, [shopOpen]);
 
   const applyShop = useCallback((next: ShopState) => {
     setShopState(next);
@@ -107,6 +121,10 @@ export default function App() {
         setBest(st.best);
       },
       onCoins: setCoins,
+      onCountdown: (n) => {
+        countdownRef.current = n;
+        setCountdown(n);
+      },
     });
     engineRef.current = engine;
     setBest(engine.getBest());
@@ -152,7 +170,14 @@ export default function App() {
         if ((cloudBest ?? 0) < merged) void saveCloudBest(player, merged);
       }
     });
-    return () => engine.dispose();
+    return () => {
+      adRequestSeqRef.current += 1;
+      if (watchdogRef.current !== null) {
+        window.clearTimeout(watchdogRef.current);
+        watchdogRef.current = null;
+      }
+      engine.dispose();
+    };
   }, []);
 
   /* ---------- авто-скрытие баннера ---------- */
@@ -173,36 +198,20 @@ export default function App() {
     return undefined;
   }, [phase]);
 
-  /* ---------- Яндекс: gameplay API + лидерборды ---------- */
+  /* ---------- Яндекс: gameplay API + лидерборды (без автопоказа рекламы) ---------- */
   useEffect(() => {
     if (phase === "playing") {
       gameplayStart(ysdkRef.current);
-      adShownRef.current = false;
     }
-    if (phase === "paused" || phase === "gameover") gameplayStop(ysdkRef.current);
+    if (phase === "paused" || phase === "countdown" || phase === "gameover") {
+      gameplayStop(ysdkRef.current);
+    }
     if (phase === "gameover" && stats) {
       void saveScore(ysdkRef.current, stats.best).then(() => {
         void loadLeaderboardTop(ysdkRef.current).then(setLeaderboard);
       });
       if (stats.isNewBest && authorizedRef.current) {
         void saveCloudBest(playerRef.current, stats.best);
-      }
-      if (!adShownRef.current) {
-        adShownRef.current = true;
-        let n = 0;
-        try {
-          n = Number(localStorage.getItem("neon-overdrive-deaths") || 0) || 0;
-        } catch {
-          /* ignore */
-        }
-        n += 1;
-        try {
-          localStorage.setItem("neon-overdrive-deaths", String(n));
-        } catch {
-          /* ignore */
-        }
-        deathCountRef.current = n;
-        if (n % 2 === 0) showInterstitial(ysdkRef.current);
       }
     }
   }, [phase, stats]);
@@ -228,27 +237,163 @@ export default function App() {
   }, []);
   const clickUi = useCallback(() => engineRef.current?.audio.ui(), []);
 
-  /* ---------- клавиатура ---------- */
+  const nextRetryClickCount = useCallback(() => {
+    let next = retryClicksMemRef.current;
+    try {
+      const saved = Number(localStorage.getItem(RETRY_AD_KEY) || "0");
+      if (Number.isFinite(saved) && saved >= 0) next = Math.max(next, saved);
+    } catch {
+      /* ignore */
+    }
+    next += 1;
+    retryClicksMemRef.current = next;
+    try {
+      localStorage.setItem(RETRY_AD_KEY, String(next));
+    } catch {
+      /* ignore */
+    }
+    return next;
+  }, []);
+
+  const handleTryAgainClick = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      if (adBusyRef.current || adPausedRef.current || countdownRef.current > 0) return;
+      const engine = engineRef.current;
+      if (!engine) return;
+
+      // Клавиатурная активация (Space/Enter по кнопке в фокусе) не увеличивает счётчик и не вызывает рекламу
+      if (e.detail === 0) {
+        clickUi();
+        engine.startGame();
+        return;
+      }
+
+      const clickNumber = nextRetryClickCount();
+      if (clickNumber % 3 !== 0) {
+        clickUi();
+        engine.startGame();
+        return;
+      }
+
+      // На каждое 3-е прямое нажатие «Ещё раз»: стопаем звук и игру до запроса рекламы
+      const reqId = ++adRequestSeqRef.current;
+      adBusyRef.current = true;
+      setAdBusy(true);
+      adPausedRef.current = true;
+      setAdPaused(true);
+      engine.setAdPaused(true);
+      gameplayStop(ysdkRef.current);
+
+      let opened = false;
+      let timedOut = false;
+      let settled = false;
+
+      const clearWatchdog = () => {
+        if (watchdogRef.current !== null) {
+          window.clearTimeout(watchdogRef.current);
+          watchdogRef.current = null;
+        }
+      };
+
+      const clearAdFlags = () => {
+        adBusyRef.current = false;
+        setAdBusy(false);
+        adPausedRef.current = false;
+        setAdPaused(false);
+        engine.setAdPaused(false);
+      };
+
+      // Таймаут 2 сек действует, только пока opened === false
+      watchdogRef.current = window.setTimeout(() => {
+        watchdogRef.current = null;
+        if (reqId !== adRequestSeqRef.current || opened || settled) return;
+        timedOut = true;
+        settled = true;
+        clearAdFlags();
+        engine.startPaused();
+      }, 2000);
+
+      const finishAd = () => {
+        if (reqId !== adRequestSeqRef.current) return;
+        clearWatchdog();
+        clearAdFlags();
+        if (settled) return;
+        settled = true;
+        if (opened) {
+          engine.startPaused();
+        } else if (!timedOut) {
+          engine.startGame();
+        }
+      };
+
+      showInterstitial(ysdkRef.current, {
+        onOpen: () => {
+          if (reqId !== adRequestSeqRef.current) return;
+          clearWatchdog();
+          opened = true;
+          adPausedRef.current = true;
+          setAdPaused(true);
+          engine.setAdPaused(true);
+          if (engine.phase === "playing" || engine.phase === "countdown" || engine.phase === "paused") {
+            gameplayStop(ysdkRef.current);
+          }
+        },
+        onClose: () => finishAd(),
+        onError: () => finishAd(),
+        onOffline: () => finishAd(),
+      });
+    },
+    [clickUi, nextRetryClickCount],
+  );
+
+  /* ---------- клавиатура (по event.code, независимо от раскладки) ---------- */
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+      }
+      if (adBusyRef.current || adPausedRef.current || countdownRef.current > 0) {
+        if (e.code === "ArrowUp") e.preventDefault();
+        return;
+      }
       const eng = engineRef.current;
       if (!eng) return;
+
       if (e.code === "Space" || e.code === "ArrowUp") {
         e.preventDefault();
+        if (e.repeat || shopOpenRef.current) return;
         if (eng.phase === "menu") eng.startGame();
         else if (eng.phase === "playing") eng.flip();
         else if (eng.phase === "paused") eng.resume();
         else if (eng.phase === "gameover") eng.startGame();
       }
-      if (e.code === "KeyR" && (eng.phase === "gameover" || eng.phase === "playing")) {
+      if (e.code === "KeyR" && !e.repeat && !shopOpenRef.current && (eng.phase === "gameover" || eng.phase === "playing")) {
         eng.startGame();
       }
-      if ((e.code === "KeyP" || e.code === "Escape") && eng.phase === "playing") eng.pause();
-      else if ((e.code === "KeyP" || e.code === "Escape") && eng.phase === "paused") eng.resume();
-      if (e.code === "KeyM") toggleMute();
+      if ((e.code === "KeyP" || e.code === "Escape") && !e.repeat) {
+        if (shopOpenRef.current && e.code === "Escape") {
+          setShopOpen(false);
+        } else if (eng.phase === "playing") {
+          eng.pause();
+        } else if (eng.phase === "paused") {
+          eng.resume();
+        }
+      }
+      if (e.code === "KeyM" && !e.repeat) toggleMute();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
   }, [toggleMute]);
 
   const shipLabel = (id: ShipId) =>
@@ -282,10 +427,11 @@ export default function App() {
     applyShop({ ...shop, [target === "ship" ? "shipColor" : "trailColor"]: hue } as ShopState);
   };
 
-  const inRun = phase === "playing" || phase === "dying" || phase === "paused";
+  const inRun = phase === "playing" || phase === "countdown" || phase === "dying" || phase === "paused";
+  const inputLocked = adBusy || adPaused || countdown > 0;
 
   const leaderboardPanel = (
-    <div className="fade-up panel hidden w-52 shrink-0 rounded-2xl p-4 text-left sm:block">
+    <div className="fade-up panel w-full max-w-md shrink-0 rounded-2xl p-4 text-left xl:w-52">
       <div className="flex items-center gap-2 text-xs font-bold tracking-widest text-white/70">
         <Trophy size={14} className="text-neon-yellow" /> {t.leaders}
       </div>
@@ -308,7 +454,7 @@ export default function App() {
   );
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#05010d] font-display">
+    <div className="viewport-full fixed inset-0 overflow-hidden bg-[#05010d] font-display">
       {/* КАНВАС */}
       <canvas
         ref={canvasRef}
@@ -316,6 +462,7 @@ export default function App() {
         style={{ touchAction: "none" }}
         onPointerDown={(e) => {
           e.preventDefault();
+          if (adBusyRef.current || adPausedRef.current || countdownRef.current > 0) return;
           engineRef.current?.flip();
         }}
         onContextMenu={(e) => e.preventDefault()}
@@ -329,34 +476,34 @@ export default function App() {
       {inRun && (
         <div className="pointer-events-none absolute inset-0 z-10">
           {/* верхняя панель */}
-          <div className="flex items-start justify-between gap-3 p-4 sm:p-6">
-            <div className="fade-up">
+          <div className="safe-area-hud flex items-start justify-between gap-2 sm:gap-4 sm:p-6">
+            <div className="fade-up min-w-0 shrink">
               <div className="text-[10px] tracking-[0.3em] text-white/50">{t.score}</div>
-              <div className="text-glow-pink text-3xl font-extrabold tabular-nums sm:text-4xl">
+              <div className="text-glow-pink text-2xl font-extrabold tabular-nums sm:text-4xl">
                 {fmt(score)}
               </div>
               <div className="mt-1 flex items-center gap-1 text-[11px] text-white/45">
-                <Trophy size={12} className="text-neon-yellow" />
+                <Trophy size={12} className="shrink-0 text-neon-yellow" />
                 <span className="tabular-nums">{fmt(Math.max(best, score))}</span>
               </div>
               <div className="mt-0.5 flex items-center gap-1 text-[11px] text-white/45">
-                <Coins size={12} className="text-neon-yellow" />
+                <Coins size={12} className="shrink-0 text-neon-yellow" />
                 <span className="tabular-nums">{fmt(coins)}</span>
               </div>
             </div>
 
             {/* комбо */}
-            <div className="flex flex-col items-center pt-1">
+            <div className="flex shrink-0 flex-col items-center pt-1">
               {combo >= 2 && (
                 <div key={combo} className="hud-pop flex flex-col items-center">
                   <div
-                    className={`flex items-center gap-1.5 text-2xl font-black sm:text-3xl ${mult >= 4 ? "text-neon-yellow" : "text-neon-cyan"
+                    className={`flex items-center gap-1.5 text-xl font-black sm:text-3xl ${mult >= 4 ? "text-neon-yellow" : "text-neon-cyan"
                       }`}
                     style={{
                       textShadow: `0 0 18px ${mult >= 4 ? "rgba(255,209,102,.8)" : "rgba(33,230,247,.8)"}`,
                     }}
                   >
-                    {mult >= 3 && <Flame size={22} className={mult >= 4 ? "text-neon-yellow" : "text-neon-cyan"} />}
+                    {mult >= 3 && <Flame size={20} className={mult >= 4 ? "text-neon-yellow" : "text-neon-cyan"} />}
                     ×{mult}
                   </div>
                   <div className="text-[10px] tracking-[0.25em] text-white/50">{t.combo(combo)}</div>
@@ -364,24 +511,27 @@ export default function App() {
               )}
             </div>
 
-            <div className="pointer-events-auto flex flex-col items-end gap-2">
-              <div className="fade-up flex items-center gap-2">
-                <div className="panel rounded-xl px-3 py-1.5 text-xs font-bold tracking-widest text-white/80">
+            <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-2">
+              <div className="fade-up flex items-center gap-1.5 sm:gap-2">
+                <div className="panel rounded-xl px-2.5 py-1.5 text-[11px] font-bold tracking-widest text-white/80 sm:px-3 sm:text-xs">
                   {t.lvl(level)}
                 </div>
                 <button
+                  disabled={inputLocked}
                   onClick={() => {
+                    if (inputLocked) return;
                     clickUi();
                     phase === "playing" ? engineRef.current?.pause() : engineRef.current?.resume();
                   }}
-                  className="neon-btn neon-btn-ghost rounded-xl p-2.5 text-white/85"
+                  className="neon-btn neon-btn-ghost rounded-xl p-2.5 text-white/85 disabled:pointer-events-none disabled:opacity-50"
                   aria-label={t.pause}
                 >
                   {phase === "paused" ? <Play size={18} /> : <Pause size={18} />}
                 </button>
                 <button
+                  disabled={inputLocked}
                   onClick={toggleMute}
-                  className="neon-btn neon-btn-ghost rounded-xl p-2.5 text-white/85"
+                  className="neon-btn neon-btn-ghost rounded-xl p-2.5 text-white/85 disabled:pointer-events-none disabled:opacity-50"
                   aria-label={t.sound}
                 >
                   {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
@@ -392,10 +542,10 @@ export default function App() {
 
           {/* подсказка */}
           {hint && phase === "playing" && (
-            <div className="absolute inset-x-0 bottom-10 flex justify-center px-4">
-              <div className="flex items-center gap-3 rounded-full border border-white/15 bg-black/40 px-5 py-2.5 text-xs text-white/80 backdrop-blur-md sm:text-sm">
-                <MousePointerClick size={16} className="text-neon-cyan" />
-                {t.hint}
+            <div className="safe-area-hint absolute inset-x-0 flex justify-center">
+              <div className="flex max-w-full items-center gap-2.5 rounded-full border border-white/15 bg-black/40 px-4 py-2 text-center text-xs text-white/80 backdrop-blur-md sm:gap-3 sm:px-5 sm:py-2.5 sm:text-sm">
+                <MousePointerClick size={16} className="shrink-0 text-neon-cyan" />
+                <span>{t.hint}</span>
               </div>
             </div>
           )}
@@ -404,252 +554,302 @@ export default function App() {
 
       {/* баннер уровня */}
       {banner !== null && inRun && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center px-4">
           <div key={banner} className="banner-anim text-center">
-            <div className="text-4xl font-black tracking-widest text-white sm:text-6xl" style={{ textShadow: "0 0 30px rgba(255,255,255,.7), 0 0 80px rgba(123,46,255,.6)" }}>
+            <div className="text-3xl font-black tracking-widest text-white sm:text-6xl" style={{ textShadow: "0 0 30px rgba(255,255,255,.7), 0 0 80px rgba(123,46,255,.6)" }}>
               {t.levelBanner(banner)}
             </div>
-            <div className="mt-2 text-sm tracking-[0.35em] text-neon-cyan text-glow-cyan">{t.speedRising}</div>
+            <div className="mt-2 text-xs tracking-[0.35em] text-neon-cyan text-glow-cyan sm:text-sm">{t.speedRising}</div>
           </div>
         </div>
       )}
 
       {/* ============ МЕНЮ ============ */}
       {phase === "menu" && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center px-4">
+        <div className="safe-area-pad absolute inset-0 z-20 overflow-y-auto overscroll-contain">
           {/* затемнение за контентом меню для читаемости */}
           <div
-            className="pointer-events-none absolute inset-0"
+            className="pointer-events-none fixed inset-0"
             style={{
               background:
                 "radial-gradient(ellipse 75% 70% at 50% 50%, rgba(3,0,10,0.72) 0%, rgba(3,0,10,0.35) 55%, transparent 100%)",
             }}
           />
 
-          <div className="pointer-events-auto absolute left-4 top-1/2 z-10 -translate-y-1/2 sm:left-8">
-            {leaderboardPanel}
-          </div>
-
-          <div className="float-slow relative flex flex-col items-center text-center">
-            <div className="fade-up mb-3 rounded-full border border-white/10 bg-black/40 px-5 py-1.5 text-[11px] font-medium tracking-[0.5em] text-white/75 backdrop-blur-md">
-              {t.menuTag}
+          <div className="relative mx-auto flex min-h-full w-full max-w-6xl flex-col items-center justify-center gap-6 py-2 xl:flex-row xl:items-center xl:gap-8">
+            <div className="order-2 w-full max-w-md xl:order-1 xl:w-52 xl:shrink-0">
+              {leaderboardPanel}
             </div>
-            <h1
-              className="fade-up title-grad text-[11.5vw] leading-[1.02] font-black tracking-tight sm:text-6xl md:text-7xl"
-              style={{ animationDelay: "0.08s" }}
-            >
-              {t.titleLine1}
-              <br />
-              {t.titleLine2}
-            </h1>
-            <p
-              className="fade-up mt-5 max-w-md rounded-2xl border border-white/10 bg-black/45 px-6 py-3.5 text-xs leading-relaxed text-white/85 backdrop-blur-md sm:text-sm"
-              style={{ animationDelay: "0.16s" }}
-            >
-              {t.description}
-            </p>
 
-            <div className="fade-up mt-4 flex flex-wrap items-center justify-center gap-2" style={{ animationDelay: "0.22s" }}>
-              {best > 0 && (
-                <div className="flex items-center gap-2 rounded-full border border-neon-yellow/30 bg-black/45 px-5 py-2 text-sm text-white/85 backdrop-blur-md">
-                  <Trophy size={16} className="text-neon-yellow" />
-                  {t.bestLabel} <span className="font-bold text-neon-yellow tabular-nums">{fmt(best)}</span>
-                </div>
-              )}
-              <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/45 px-5 py-2 text-sm text-white/85 backdrop-blur-md">
-                <Coins size={16} className="text-neon-yellow" />
-                <span className="font-bold tabular-nums">{fmt(coins)}</span>
+            <div className="float-slow order-1 relative flex w-full max-w-xl flex-col items-center text-center xl:order-2">
+              <div className="fade-up mb-3 rounded-full border border-white/10 bg-black/40 px-4 py-1.5 text-[10px] font-medium tracking-[0.35em] text-white/75 backdrop-blur-md sm:px-5 sm:text-[11px] sm:tracking-[0.5em]">
+                {t.menuTag}
               </div>
-              <button
-                onClick={() => {
-                  clickUi();
-                  setShopOpen(true);
-                }}
-                className="neon-btn neon-btn-ghost flex items-center gap-2 rounded-full px-5 py-2 text-sm font-bold text-white/85"
+              <h1
+                className="fade-up title-grad text-[clamp(1.9rem,min(9vw,8.5dvh),4.5rem)] leading-[1.04] font-black tracking-tight"
+                style={{ animationDelay: "0.08s" }}
               >
-                <ShoppingBag size={16} /> {t.shop}
+                {t.titleLine1}
+                <br />
+                {t.titleLine2}
+              </h1>
+              <p
+                className="fade-up mt-4 max-w-md rounded-2xl border border-white/10 bg-black/45 px-5 py-3 text-xs leading-relaxed text-white/85 backdrop-blur-md sm:mt-5 sm:px-6 sm:py-3.5 sm:text-sm"
+                style={{ animationDelay: "0.16s" }}
+              >
+                {t.description}
+              </p>
+
+              <div className="fade-up mt-4 flex flex-wrap items-center justify-center gap-2" style={{ animationDelay: "0.22s" }}>
+                {best > 0 && (
+                  <div className="flex items-center gap-2 rounded-full border border-neon-yellow/30 bg-black/45 px-4 py-2 text-xs text-white/85 backdrop-blur-md sm:px-5 sm:text-sm">
+                    <Trophy size={16} className="text-neon-yellow" />
+                    {t.bestLabel} <span className="font-bold text-neon-yellow tabular-nums">{fmt(best)}</span>
+                  </div>
+                )}
+                <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/45 px-4 py-2 text-xs text-white/85 backdrop-blur-md sm:px-5 sm:text-sm">
+                  <Coins size={16} className="text-neon-yellow" />
+                  <span className="font-bold tabular-nums">{fmt(coins)}</span>
+                </div>
+                <button
+                  disabled={inputLocked}
+                  onClick={() => {
+                    if (inputLocked) return;
+                    clickUi();
+                    setShopOpen(true);
+                  }}
+                  className="neon-btn neon-btn-ghost flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold text-white/85 disabled:pointer-events-none disabled:opacity-50 sm:px-5 sm:text-sm"
+                >
+                  <ShoppingBag size={16} /> {t.shop}
+                </button>
+              </div>
+
+              <button
+                disabled={inputLocked}
+                onClick={() => {
+                  if (inputLocked) return;
+                  play();
+                }}
+                className="neon-btn neon-btn-pink fade-up mt-6 rounded-2xl px-12 py-4 text-xl font-black tracking-[0.2em] text-white disabled:pointer-events-none disabled:opacity-50 sm:mt-8 sm:px-20 sm:py-5 sm:text-2xl"
+                style={{ animationDelay: "0.3s" }}
+              >
+                {t.play}
+              </button>
+
+              <div className="fade-up mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 rounded-2xl border border-white/10 bg-black/40 px-5 py-3 text-[11px] text-white/70 backdrop-blur-md sm:mt-8 sm:gap-x-6 sm:px-6" style={{ animationDelay: "0.38s" }}>
+                <span className="flex items-center gap-1.5">
+                  <MousePointerClick size={14} className="text-neon-pink" /> {t.controlTap}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <Keyboard size={14} className="text-neon-cyan" /> {t.controlSpace}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <ArrowUp size={14} className="text-neon-cyan" /> {t.controlArrowUp}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <RotateCcw size={14} className="text-neon-violet" /> {t.controlRestart}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <Keyboard size={14} className="text-neon-yellow" /> {t.controlMute}
+                </span>
+              </div>
+
+              <button
+                disabled={inputLocked}
+                onClick={toggleMute}
+                className="neon-btn neon-btn-ghost fade-up mt-4 flex items-center gap-2 rounded-full px-6 py-2.5 text-[12px] font-bold tracking-widest text-white/85 disabled:pointer-events-none disabled:opacity-50 sm:mt-5"
+                style={{ animationDelay: "0.44s" }}
+                aria-label={t.sound}
+              >
+                {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                {muted ? t.soundOff : t.soundOn}
               </button>
             </div>
 
-            <button
-              onClick={() => {
-                play();
-              }}
-              className="neon-btn neon-btn-pink fade-up mt-8 rounded-2xl px-14 py-5 text-2xl font-black tracking-[0.2em] text-white sm:px-20"
-              style={{ animationDelay: "0.3s" }}
-            >
-              {t.play}
-            </button>
-
-            <div className="fade-up mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 rounded-2xl border border-white/10 bg-black/40 px-6 py-3 text-[11px] text-white/70 backdrop-blur-md" style={{ animationDelay: "0.38s" }}>
-              <span className="flex items-center gap-1.5">
-                <MousePointerClick size={14} className="text-neon-pink" /> {t.controlTap}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Keyboard size={14} className="text-neon-cyan" /> {t.controlSpace}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <ArrowUp size={14} className="text-neon-cyan" /> {t.controlArrowUp}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <RotateCcw size={14} className="text-neon-violet" /> {t.controlRestart}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Keyboard size={14} className="text-neon-yellow" /> {t.controlMute}
-              </span>
-            </div>
-
-            <button
-              onClick={toggleMute}
-              className="neon-btn neon-btn-ghost fade-up mt-5 flex items-center gap-2 rounded-full px-6 py-2.5 text-[12px] font-bold tracking-widest text-white/85"
-              style={{ animationDelay: "0.44s" }}
-              aria-label={t.sound}
-            >
-              {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-              {muted ? t.soundOff : t.soundOn}
-            </button>
+            <div className="hidden xl:order-3 xl:block xl:w-52 xl:shrink-0" aria-hidden="true" />
           </div>
         </div>
       )}
 
       {/* ============ ПАУЗА ============ */}
       {phase === "paused" && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm">
-          <div className="panel hud-pop flex w-full max-w-sm flex-col items-center rounded-3xl p-8 text-center">
-            <div className="text-3xl font-black tracking-[0.25em] text-white">{t.paused}</div>
-            <div className="mt-2 text-xs text-white/50">{t.pausedHint}</div>
-            <button
-              onClick={() => {
-                clickUi();
-                resume();
-              }}
-              className="neon-btn neon-btn-cyan mt-7 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-lg font-bold"
-            >
-              <Play size={20} /> {t.resume}
-            </button>
-            <button
-              onClick={() => {
-                clickUi();
-                setShopOpen(true);
-              }}
-              className="neon-btn neon-btn-ghost mt-3 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-bold text-white/80"
-            >
-              <ShoppingBag size={18} /> {t.shop}
-            </button>
-            <button
-              onClick={() => {
-                clickUi();
-                toMenu();
-              }}
-              className="neon-btn neon-btn-ghost mt-3 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-bold text-white/80"
-            >
-              <Home size={18} /> {t.toMenu}
-            </button>
+        <div className="safe-area-pad absolute inset-0 z-30 overflow-y-auto overscroll-contain bg-black/50 backdrop-blur-sm">
+          <div className="mx-auto flex min-h-full w-full items-center justify-center py-2">
+            <div className="panel hud-pop my-auto flex w-full max-w-sm flex-col items-center rounded-3xl p-6 text-center sm:p-8">
+              <div className="text-2xl font-black tracking-[0.25em] text-white sm:text-3xl">{t.paused}</div>
+              <div className="mt-2 text-xs text-white/50">{t.pausedHint}</div>
+              <button
+                disabled={inputLocked}
+                onClick={() => {
+                  if (inputLocked) return;
+                  clickUi();
+                  resume();
+                }}
+                className="neon-btn neon-btn-cyan mt-6 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-lg font-bold disabled:pointer-events-none disabled:opacity-50 sm:mt-7"
+              >
+                <Play size={20} /> {t.resume}
+              </button>
+              <button
+                disabled={inputLocked}
+                onClick={() => {
+                  if (inputLocked) return;
+                  clickUi();
+                  setShopOpen(true);
+                }}
+                className="neon-btn neon-btn-ghost mt-3 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-bold text-white/80 disabled:pointer-events-none disabled:opacity-50"
+              >
+                <ShoppingBag size={18} /> {t.shop}
+              </button>
+              <button
+                disabled={inputLocked}
+                onClick={() => {
+                  if (inputLocked) return;
+                  clickUi();
+                  toMenu();
+                }}
+                className="neon-btn neon-btn-ghost mt-3 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-bold text-white/80 disabled:pointer-events-none disabled:opacity-50"
+              >
+                <Home size={18} /> {t.toMenu}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============ ОТСЧЁТ 3-2-1 ============ */}
+      {phase === "countdown" && countdown > 0 && (
+        <div
+          className="safe-area-pad pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-black/35 backdrop-blur-[2px]"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
+          <div
+            key={countdown}
+            className="countdown-pop text-glow-cyan text-7xl font-black tabular-nums text-neon-cyan sm:text-8xl"
+          >
+            {countdown}
           </div>
         </div>
       )}
 
       {/* ============ GAME OVER ============ */}
       {phase === "gameover" && stats && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/40 px-4">
-          <div className="pointer-events-auto absolute left-4 top-1/2 z-10 -translate-y-1/2 sm:left-8">
-            {leaderboardPanel}
-          </div>
-          <div className="panel hud-pop flex w-full max-w-md flex-col items-center rounded-3xl p-6 text-center sm:p-9">
-            <div className="glitch text-4xl font-black tracking-wider text-[#ff2e5c] sm:text-5xl">
-              {t.boom}
+        <div className="safe-area-pad absolute inset-0 z-30 overflow-y-auto overscroll-contain bg-black/40">
+          <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col items-center justify-center gap-5 py-2 xl:flex-row xl:items-center xl:gap-8">
+            <div className="order-2 w-full max-w-md xl:order-1 xl:w-52 xl:shrink-0">
+              {leaderboardPanel}
             </div>
-            <div className="mt-2 text-xs tracking-[0.3em] text-white/45">{t.orbitLost}</div>
 
-            {stats.isNewBest && (
-              <div className="rec-pulse mt-5 flex items-center gap-2 rounded-full border border-neon-yellow/50 bg-neon-yellow/10 px-5 py-2 text-sm font-bold text-neon-yellow">
-                <Trophy size={16} /> {t.newBest}
+            <div className="panel hud-pop order-1 flex w-full max-w-md flex-col items-center rounded-3xl p-5 text-center sm:p-9 xl:order-2">
+              <div className="glitch text-3xl font-black tracking-wider text-[#ff2e5c] sm:text-5xl">
+                {t.boom}
               </div>
-            )}
+              <div className="mt-1.5 text-xs tracking-[0.3em] text-white/45 sm:mt-2">{t.orbitLost}</div>
 
-            <div className="mt-6 w-full">
-              <div className="text-[10px] tracking-[0.3em] text-white/45">{t.finalScore}</div>
-              <div className="text-glow-pink text-5xl font-black tabular-nums">{fmt(stats.score)}</div>
-            </div>
-
-            <div className="mt-6 grid w-full grid-cols-2 gap-2.5 text-left">
-              {[
-                { icon: Trophy, label: t.statBest, value: fmt(stats.best), color: "text-neon-yellow" },
-                { icon: Flame, label: t.statMaxCombo, value: `×${stats.maxCombo}`, color: "text-neon-cyan" },
-                { icon: Zap, label: t.statEnergy, value: String(stats.orbs), color: "text-neon-cyan" },
-                { icon: Timer, label: t.statTime, value: fmtTime(stats.time), color: "text-neon-violet" },
-              ].map(({ icon: Icon, label, value, color }) => (
-                <div key={label} className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-                  <div className="flex items-center gap-1.5 text-[10px] tracking-widest text-white/40">
-                    <Icon size={12} className={color} /> {label}
-                  </div>
-                  <div className="mt-1 text-lg font-bold tabular-nums">{value}</div>
+              {stats.isNewBest && (
+                <div className="rec-pulse mt-4 flex items-center gap-2 rounded-full border border-neon-yellow/50 bg-neon-yellow/10 px-5 py-2 text-sm font-bold text-neon-yellow sm:mt-5">
+                  <Trophy size={16} /> {t.newBest}
                 </div>
-              ))}
+              )}
+
+              <div className="mt-4 w-full sm:mt-6">
+                <div className="text-[10px] tracking-[0.3em] text-white/45">{t.finalScore}</div>
+                <div className="text-glow-pink text-4xl font-black tabular-nums sm:text-5xl">{fmt(stats.score)}</div>
+              </div>
+
+              <div className="mt-4 grid w-full grid-cols-2 gap-2.5 text-left sm:mt-6">
+                {[
+                  { icon: Trophy, label: t.statBest, value: fmt(stats.best), color: "text-neon-yellow" },
+                  { icon: Flame, label: t.statMaxCombo, value: `×${stats.maxCombo}`, color: "text-neon-cyan" },
+                  { icon: Zap, label: t.statEnergy, value: String(stats.orbs), color: "text-neon-cyan" },
+                  { icon: Timer, label: t.statTime, value: fmtTime(stats.time), color: "text-neon-violet" },
+                ].map(({ icon: Icon, label, value, color }) => (
+                  <div key={label} className="rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 sm:p-3">
+                    <div className="flex items-center gap-1.5 text-[10px] tracking-widest text-white/40">
+                      <Icon size={12} className={`shrink-0 ${color}`} />
+                      <span className="truncate">{label}</span>
+                    </div>
+                    <div className="mt-1 text-base font-bold tabular-nums sm:text-lg">{value}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-2.5 w-full rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 text-left sm:mt-3 sm:p-3">
+                <div className="text-[10px] tracking-widest text-white/40">{t.closeCalls}</div>
+                <div className="mt-1 text-base font-bold sm:text-lg">{t.grazes(stats.grazes, stats.level)}</div>
+              </div>
+
+              <button
+                disabled={inputLocked}
+                onClick={handleTryAgainClick}
+                className="neon-btn neon-btn-pink mt-5 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-base font-black tracking-widest disabled:pointer-events-none disabled:opacity-50 sm:mt-7 sm:py-4 sm:text-lg"
+              >
+                <RotateCcw size={20} /> {t.tryAgain}
+              </button>
+              <button
+                disabled={inputLocked}
+                onClick={() => {
+                  if (inputLocked) return;
+                  clickUi();
+                  toMenu();
+                }}
+                className="neon-btn neon-btn-ghost mt-2.5 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold text-white/80 disabled:pointer-events-none disabled:opacity-50 sm:mt-3 sm:py-3.5"
+              >
+                <Home size={18} /> {t.toMenu}
+              </button>
+              <button
+                disabled={inputLocked}
+                onClick={() => {
+                  if (inputLocked) return;
+                  clickUi();
+                  setShopOpen(true);
+                }}
+                className="neon-btn neon-btn-ghost mt-2 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold text-white/80 disabled:pointer-events-none disabled:opacity-50 sm:py-3.5"
+              >
+                <ShoppingBag size={18} /> {t.shop}
+              </button>
+              <div className="mt-3 text-[10px] text-white/35 sm:mt-4">{t.quickRestart}</div>
             </div>
 
-            <div className="mt-3 w-full rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-left">
-              <div className="text-[10px] tracking-widest text-white/40">{t.closeCalls}</div>
-              <div className="mt-1 text-lg font-bold">{t.grazes(stats.grazes, stats.level)}</div>
-            </div>
-
-            <button
-              onClick={() => {
-                clickUi();
-                play();
-              }}
-              className="neon-btn neon-btn-pink mt-7 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-lg font-black tracking-widest"
-            >
-              <RotateCcw size={20} /> {t.tryAgain}
-            </button>
-            <button
-              onClick={() => {
-                clickUi();
-                toMenu();
-              }}
-              className="neon-btn neon-btn-ghost mt-3 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-bold text-white/80"
-            >
-              <Home size={18} /> {t.toMenu}
-            </button>
-            <button
-              onClick={() => {
-                clickUi();
-                setShopOpen(true);
-              }}
-              className="neon-btn neon-btn-ghost mt-2 flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-bold text-white/80"
-            >
-              <ShoppingBag size={18} /> {t.shop}
-            </button>
-            <div className="mt-4 text-[10px] text-white/35">{t.quickRestart}</div>
+            <div className="hidden xl:order-3 xl:block xl:w-52 xl:shrink-0" aria-hidden="true" />
           </div>
         </div>
       )}
 
       {/* ============ МАГАЗИН ============ */}
       {shopOpen && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm">
-          <div className="panel hud-pop flex h-[min(680px,88vh)] w-full max-w-lg flex-col rounded-3xl p-5 sm:p-7">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xl font-black tracking-widest text-white">
-                <ShoppingBag size={20} /> {t.shop}
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/40 px-3 py-1 text-sm text-white/85">
-                  <Coins size={14} className="text-neon-yellow" />
-                  <span className="font-bold tabular-nums">{fmt(coins)}</span>
+        <div className="safe-area-pad absolute inset-0 z-40 overflow-y-auto overscroll-contain bg-black/60 backdrop-blur-sm">
+          <div className="mx-auto flex min-h-full w-full items-center justify-center py-1">
+            <div className="panel hud-pop shop-modal my-auto flex w-full max-w-lg flex-col rounded-3xl p-5 sm:p-7">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-lg font-black tracking-widest text-white sm:text-xl">
+                  <ShoppingBag size={20} /> {t.shop}
                 </div>
-                <button
-                  onClick={() => {
-                    clickUi();
-                    setShopOpen(false);
-                  }}
-                  className="neon-btn neon-btn-ghost rounded-xl p-2 text-white/80"
-                  aria-label={t.close}
-                >
-                  <X size={18} />
-                </button>
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/40 px-3 py-1 text-sm text-white/85">
+                    <Coins size={14} className="text-neon-yellow" />
+                    <span className="font-bold tabular-nums">{fmt(coins)}</span>
+                  </div>
+                  <button
+                    disabled={inputLocked}
+                    onClick={() => {
+                      if (inputLocked) return;
+                      clickUi();
+                      setShopOpen(false);
+                    }}
+                    className="neon-btn neon-btn-ghost rounded-xl p-2 text-white/80 disabled:pointer-events-none disabled:opacity-50"
+                    aria-label={t.close}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
               </div>
-            </div>
 
             {/* вкладки */}
             <div className="mt-4 flex gap-2">
@@ -784,7 +984,23 @@ export default function App() {
               )}
             </div>
           </div>
+          </div>
         </div>
+      )}
+
+      {/* ============ ЩИТ БЛОКИРОВКИ ВВОДА ПРИ РЕКЛАМЕ ============ */}
+      {(adBusy || adPaused) && (
+        <div
+          className="pointer-events-auto fixed inset-0 z-50"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        />
       )}
     </div>
   );

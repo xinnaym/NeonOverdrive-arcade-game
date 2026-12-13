@@ -24,15 +24,20 @@ export class AudioEngine {
   private playing = false;
   private built = false;
 
-  muted =
+  private userMuted =
     typeof localStorage !== "undefined" &&
     localStorage.getItem("no-muted") === "1";
+  private adMuted = false;
+  private hiddenMuted = false;
 
   /** Времена запланированных киков — движок игры синхронизирует визуал по ним */
   kickTimes: number[] = [];
 
   get isMuted() {
-    return this.muted;
+    return this.userMuted;
+  }
+  get isEffectivelyMuted() {
+    return this.userMuted || this.adMuted || this.hiddenMuted;
   }
   get beatDur() {
     return 60 / this.bpm;
@@ -44,6 +49,18 @@ export class AudioEngine {
     return this.playing;
   }
 
+  private syncMasterGain(immediate = false) {
+    if (!this.master || !this.ctx) return;
+    const target = this.isEffectivelyMuted ? 0 : 0.78;
+    const t = this.ctx.currentTime;
+    if (immediate) {
+      this.master.gain.cancelScheduledValues(t);
+      this.master.gain.setValueAtTime(target, t);
+    } else {
+      this.master.gain.setTargetAtTime(target, t, 0.04);
+    }
+  }
+
   /** Создать контекст (вызывать из жеста пользователя) */
   start() {
     this.build();
@@ -52,20 +69,29 @@ export class AudioEngine {
     }
   }
 
+  /** Синхронное восстановление AudioContext внутри жеста (критично для iOS Safari) */
   resume() {
-    if (this.ctx && this.ctx.state === "suspended") void this.ctx.resume();
+    this.build();
+    if (this.ctx && this.ctx.state === "suspended") {
+      void this.ctx.resume();
+    }
+    this.syncMasterGain();
   }
 
   setMuted(v: boolean) {
-    this.muted = v;
+    this.userMuted = v;
     try {
       localStorage.setItem("no-muted", v ? "1" : "0");
     } catch {
       /* ignore */
     }
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(v ? 0 : 0.78, this.ctx.currentTime, 0.04);
-    }
+    this.syncMasterGain();
+  }
+
+  setMuteReason(reason: "ad" | "hidden", active: boolean) {
+    if (reason === "ad") this.adMuted = active;
+    else this.hiddenMuted = active;
+    this.syncMasterGain(active);
   }
 
   private build() {
@@ -80,7 +106,7 @@ export class AudioEngine {
 
     // Мастер-цепь: master -> compressor -> destination
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.78;
+    this.master.gain.value = this.isEffectivelyMuted ? 0 : 0.78;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14;
     comp.knee.value = 22;

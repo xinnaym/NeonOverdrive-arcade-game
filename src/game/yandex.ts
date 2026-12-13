@@ -167,30 +167,38 @@ export function gameplayStop(sdk: YandexSDK | null) {
   }
 }
 
+export interface InterstitialCallbacks {
+  onOpen?: () => void;
+  onClose?: (wasShown: boolean) => void;
+  onError?: (error?: unknown) => void;
+  onOffline?: () => void;
+}
+
 /**
  * Показывает полноэкранную рекламу, если это разрешит сам SDK
  * (частота показов, оффлайн и т.д. — на стороне Яндекса, мы просто
  * реагируем на итог через колбэки). Перед вызовом GameplayAPI уже
- * должен быть остановлен (см. App.tsx: gameplayStop идёт раньше).
+ * должен быть остановлен.
  */
 export function showInterstitial(
   sdk: YandexSDK | null,
-  onClose?: (wasShown: boolean) => void,
+  callbacks?: InterstitialCallbacks,
 ) {
   try {
     if (!sdk?.adv?.showFullscreenAdv) {
-      onClose?.(false);
+      callbacks?.onOffline?.();
       return;
     }
     sdk.adv.showFullscreenAdv({
       callbacks: {
-        onClose: (wasShown) => onClose?.(wasShown),
-        onError: () => onClose?.(false),
-        onOffline: () => onClose?.(false),
+        onOpen: () => callbacks?.onOpen?.(),
+        onClose: (wasShown) => callbacks?.onClose?.(wasShown),
+        onError: (err) => callbacks?.onError?.(err),
+        onOffline: () => callbacks?.onOffline?.(),
       },
     });
-  } catch {
-    onClose?.(false);
+  } catch (err) {
+    callbacks?.onError?.(err);
   }
 }
 
